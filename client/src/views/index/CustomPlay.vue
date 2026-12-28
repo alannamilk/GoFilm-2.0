@@ -26,6 +26,7 @@ import 'xgplayer/dist/index.min.css';
 import HlsPlugin from 'xgplayer-hls'
 import {PipFloatPlugin} from "@/utils/pipFloatPlugin";
 import {AdSkipPlugin, createAdFilterTransformResponse, type AdFilterReport} from "@/utils/adSkipPlugin";
+import {VideoDownloadPlugin} from "@/utils/downloadPlugin";
 
 
 const data = reactive({
@@ -65,7 +66,13 @@ onMounted(() => {
     volume: 0.7,   // 初始音量
     playbackRate:[3, 2, 1.5, 1, 0.75, 0.5],
     playsinline: true,
-    plugins:[HlsPlugin, PipFloatPlugin, AdSkipPlugin],
+    plugins:[HlsPlugin, PipFloatPlugin, AdSkipPlugin, VideoDownloadPlugin],
+    videoDownload: {
+      getMeta: () => ({
+        title: data.options.title || 'custom_video',
+        url: data.options.url || data.link || '',
+      }),
+    },
     hls: {
       retryCount: 3, // 重试 3 次，默认值
       retryDelay: 1000, // 每次重试间隔 1 秒，默认值

@@ -81,6 +81,7 @@ import HlsPlugin from 'xgplayer-hls'
 import {fmt} from "@/utils/format";
 import {PipFloatPlugin} from "@/utils/pipFloatPlugin";
 import {AdSkipPlugin, createAdFilterTransformResponse, type AdFilterReport} from "@/utils/adSkipPlugin";
+import {VideoDownloadPlugin} from "@/utils/downloadPlugin";
 
 // 播放页所需数据
 const data = reactive({
@@ -260,7 +261,13 @@ onBeforeMount(() => {
       miniprogress: true,
       "x5-video-orientation": "landscape",
       "x5-video-player-fullscreen": "true",
-      plugins: [HlsPlugin, playListPlugin, PipFloatPlugin, AdSkipPlugin],
+      plugins: [HlsPlugin, playListPlugin, PipFloatPlugin, AdSkipPlugin, VideoDownloadPlugin],
+      videoDownload: {
+        getMeta: () => ({
+          title: `${data.detail.name || 'video'}${data.current.episode ? '_' + data.current.episode : ''}`,
+          url: data.options.url || data.current.link || '',
+        }),
+      },
       hls: {
         retryCount: 3, // 重试 3 次，默认值
         retryDelay: 1000, // 每次重试间隔 1 秒，默认值
@@ -767,6 +774,204 @@ class playListPlugin extends Plugin {
 
 .xgplayer .xgplayer-ad-skip .adskip-reset-btn:hover {
   text-decoration: underline;
+}
+
+/* 底部控制栏离线下载按钮与面板（与其他图标严格 40px 齐平） */
+.xgplayer .xgplayer-video-download {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+}
+
+.xgplayer .xgplayer-video-download.xgplayer-dl-running {
+  color: #00EAEA;
+}
+
+.xgplayer .xgplayer-video-download .vdl-trigger {
+  position: relative;
+  top: auto;
+  transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: color 0.2s ease;
+}
+
+.xgplayer .xgplayer-video-download .vdl-trigger svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-trigger:hover {
+  color: #00EAEA;
+}
+
+.xgplayer .xgplayer-video-download .vdl-badge {
+  display: none;
+  position: absolute;
+  top: -7px;
+  right: -12px;
+  min-width: 24px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #00EAEA, #E337F7);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.xgplayer .xgplayer-video-download .xg-tips {
+  display: none;
+  position: absolute;
+  top: auto;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.78);
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.xgplayer .xgplayer-video-download .vdl-trigger:hover + .xg-tips {
+  display: block;
+}
+
+.xgplayer .xgplayer-video-download .vdl-panel {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  right: -12px;
+  margin-bottom: 10px;
+  width: 256px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(20, 22, 30, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  color: #eef1f7;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: default;
+  z-index: 60;
+}
+
+.xgplayer .xgplayer-video-download .vdl-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 4px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-notice {
+  font-size: 10px;
+  color: #9ba5b8;
+  margin-bottom: 8px;
+  line-height: 1.4;
+}
+
+.xgplayer .xgplayer-video-download .vdl-status {
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #d6dde8;
+  word-break: break-all;
+}
+
+.xgplayer .xgplayer-video-download .vdl-progress-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-progress-fill {
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, #00EAEA, #E337F7);
+  transition: width 0.2s ease;
+}
+
+.xgplayer .xgplayer-video-download .vdl-meta {
+  display: none;
+  font-size: 11px;
+  color: #7eeaea;
+  margin-bottom: 8px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  cursor: pointer;
+  user-select: none;
+  color: #dde3ee;
+}
+
+.xgplayer .xgplayer-video-download .vdl-row input[type="checkbox"] {
+  accent-color: #00EAEA;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.xgplayer .xgplayer-video-download .vdl-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-start-btn,
+.xgplayer .xgplayer-video-download .vdl-cancel-btn {
+  flex: 1;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.xgplayer .xgplayer-video-download .vdl-start-btn {
+  display: inline-flex;
+  background: linear-gradient(90deg, #00c9c9, #b946e6);
+}
+
+.xgplayer .xgplayer-video-download .vdl-cancel-btn {
+  display: none;
+  background: rgba(245, 108, 108, 0.85);
+}
+
+.xgplayer .xgplayer-video-download .vdl-start-btn:hover,
+.xgplayer .xgplayer-video-download .vdl-cancel-btn:hover {
+  opacity: 0.9;
 }
 
 .xgplayer-playlist-wrapper {
