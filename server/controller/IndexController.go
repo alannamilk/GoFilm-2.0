@@ -25,9 +25,8 @@ func Index(c *gin.Context) {
 func CategoriesInfo(c *gin.Context) {
 	//data := logic.IL.GetCategoryInfo()
 	data := logic.IL.GetNavCategory()
-	if data == nil || len(data) <= 0 {
-		system.Failed("暂无分类信息", c)
-		return
+	if data == nil {
+		data = make([]*system.Category, 0)
 	}
 	system.Success(data, "分类信息获取成功", c)
 }

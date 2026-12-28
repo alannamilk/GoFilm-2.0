@@ -62,7 +62,7 @@ func CollectCrontabInit() {
 			3.生成任务信息
 		*/
 		collectTask := system.FilmCollectTask{Id: util.GenerateSalt(), Time: config.DefaultUpdateTime, Spec: config.DefaultUpdateSpec,
-			Model: 0, State: false, Remark: "每20分钟执行一次已启用站点数据的自动更新"}
+			Model: 0, State: true, Remark: "每20分钟执行一次已启用站点数据的自动更新"}
 		// 添加一条定时任务-影片定时更新
 		cid, err := spider.AddCron(collectTask.Id, collectTask.Spec)
 		// 如果任务添加失败则直接返回错误信息

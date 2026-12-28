@@ -1,4 +1,4 @@
-FROM golang:tip-alpine3.23 AS builder
+FROM golang:1.25-alpine AS builder
 
 RUN apk add --no-cache ca-certificates git build-base
 
@@ -15,13 +15,19 @@ COPY ./server .
 
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+    CGO_ENABLED=0 GOOS=linux \
     go build -ldflags="-s -w" -o /build/gofilm ./main.go
 
 
-FROM scratch
+FROM alpine:3.21
 
-COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+RUN apk add --no-cache ca-certificates tzdata && \
+    cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
+    echo "Asia/Shanghai" > /etc/timezone
+
+ENV TZ=Asia/Shanghai
+WORKDIR /
+
 COPY --from=builder /build/gofilm /gofilm
 
 ENTRYPOINT ["/gofilm"]

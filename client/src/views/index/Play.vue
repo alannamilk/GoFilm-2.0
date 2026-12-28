@@ -63,6 +63,7 @@
 import {
   computed, inject,
   onBeforeMount,
+  onBeforeUnmount,
   reactive,
   ref,
   watch,
@@ -78,6 +79,8 @@ import Player, {Events, Plugin} from "xgplayer"
 import 'xgplayer/dist/index.min.css';
 import HlsPlugin from 'xgplayer-hls'
 import {fmt} from "@/utils/format";
+import {PipFloatPlugin} from "@/utils/pipFloatPlugin";
+import {AdSkipPlugin, createAdFilterTransformResponse, type AdFilterReport} from "@/utils/adSkipPlugin";
 
 // 播放页所需数据
 const data = reactive({
@@ -228,6 +231,15 @@ onBeforeMount(() => {
       ElMessage.error({message: resp.msg})
     }
   }).then(() => {
+    let pendingAdReport: AdFilterReport | null = null
+    const handleAdReport = (report: AdFilterReport) => {
+      pendingAdReport = report
+      const adPlugin = mPlayer?.getPlugin('adSkip') as AdSkipPlugin | undefined
+      if (adPlugin) {
+        adPlugin.updateReport(report)
+      }
+    }
+
     // 拿到数据后初始化播放器
     mPlayer = new Player({
       el: playerContainer.value,
@@ -248,12 +260,15 @@ onBeforeMount(() => {
       miniprogress: true,
       "x5-video-orientation": "landscape",
       "x5-video-player-fullscreen": "true",
-      plugins: [HlsPlugin, playListPlugin],
+      plugins: [HlsPlugin, playListPlugin, PipFloatPlugin, AdSkipPlugin],
       hls: {
         retryCount: 3, // 重试 3 次，默认值
         retryDelay: 1000, // 每次重试间隔 1 秒，默认值
         loadTimeout: 10000, // 请求超时时间为 10 秒，默认值
-        fetchOptions: {mode: 'cors'},
+        fetchOptions: {
+          mode: 'cors',
+          transformResponse: createAdFilterTransformResponse(handleAdReport),
+        } as any,
         targetLatency: 10, // 直播目标延迟，默认 10 秒
         maxLatency: 20, // 直播允许的最大延迟，默认 20 秒
         preloadTime: 100,// 默认值
@@ -286,6 +301,10 @@ onBeforeMount(() => {
       }
       // 播放器准备就绪后重置下一集按钮的click为自己的方法
       mPlayer.getPlugin('playNext').nextHandler = playNext
+      if (pendingAdReport) {
+        const adPlugin = mPlayer.getPlugin('adSkip') as AdSkipPlugin | undefined
+        adPlugin?.updateReport(pendingAdReport)
+      }
     })
     mPlayer.on(Events.PLAY, () => {
       let playBtn = mPlayer.root.querySelector('.xgplayer-start')
@@ -315,6 +334,14 @@ watch(data.options, (newVal) => {
     mPlayer.pause()
     mPlayer.currentTime = 0
     mPlayer.switchURL(data.options.url)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', saveFilmHistory)
+  if (mPlayer) {
+    mPlayer.destroy()
+    mPlayer = null
   }
 })
 // 自定义播放列表插件
@@ -463,6 +490,283 @@ class playListPlugin extends Plugin {
   padding: 0;
   font-size: 16px;
   line-height: 40px;
+}
+
+/* 底部控制栏一键悬浮窗（画中画）按钮 */
+.xgplayer .xgplayer-pip-float {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  color: rgba(255, 255, 255, 0.85);
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.xgplayer .xgplayer-pip-float:hover {
+  color: #00EAEA;
+}
+
+.xgplayer .xgplayer-pip-float.xgplayer-pip-active {
+  color: #00EAEA;
+}
+
+.xgplayer .xgplayer-pip-float .xgplayer-icon {
+  position: relative;
+  top: auto;
+  transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.xgplayer .xgplayer-pip-float .xgplayer-icon svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.xgplayer .xgplayer-pip-float .xg-tips {
+  display: none;
+  position: absolute;
+  top: auto;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.78);
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.xgplayer .xgplayer-pip-float:hover .xg-tips {
+  display: block;
+}
+
+/* 底部控制栏智能去广告按钮与设置面板 */
+.xgplayer .xgplayer-ad-skip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+
+.xgplayer .xgplayer-ad-skip.xgplayer-adskip-active {
+  color: #00EAEA;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-trigger {
+  position: relative;
+  top: auto;
+  transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  transition: color 0.2s ease;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-trigger svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-trigger:hover {
+  color: #00EAEA;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-badge {
+  display: none;
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #00EAEA, #E337F7);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 14px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.xgplayer .xgplayer-ad-skip .xg-tips {
+  display: none;
+  position: absolute;
+  top: auto;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.2;
+  color: #fff;
+  background: rgba(0, 0, 0, 0.78);
+  border-radius: 4px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-trigger:hover + .xg-tips {
+  display: block;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-panel {
+  display: none;
+  position: absolute;
+  bottom: 100%;
+  right: -12px;
+  margin-bottom: 10px;
+  width: 248px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(20, 22, 30, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  color: #eef1f7;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: default;
+  z-index: 60;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  margin-bottom: 6px;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-status {
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #c8d0dc;
+  word-break: break-all;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-status.is-hit {
+  background: rgba(0, 234, 234, 0.14);
+  color: #6df7f7;
+  border: 1px solid rgba(0, 234, 234, 0.25);
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-status.is-off {
+  color: #9aa2b1;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  cursor: pointer;
+  user-select: none;
+  color: #dde3ee;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-row input[type="checkbox"] {
+  accent-color: #00EAEA;
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-time-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  margin-bottom: 8px;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-start-input,
+.xgplayer .xgplayer-ad-skip .adskip-end-input {
+  width: 64px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+  outline: none;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-start-input:focus,
+.xgplayer .xgplayer-ad-skip .adskip-end-input:focus {
+  border-color: #00EAEA;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-sep {
+  color: #9aa2b1;
+  font-size: 11px;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-apply-btn {
+  flex: 1;
+  height: 26px;
+  border: none;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #00c9c9, #b946e6);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-apply-btn:hover {
+  opacity: 0.9;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-hint {
+  font-size: 10px;
+  color: #8f98a8;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-reset-btn {
+  border: none;
+  background: transparent;
+  color: #7eeaea;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+
+.xgplayer .xgplayer-ad-skip .adskip-reset-btn:hover {
+  text-decoration: underline;
 }
 
 .xgplayer-playlist-wrapper {

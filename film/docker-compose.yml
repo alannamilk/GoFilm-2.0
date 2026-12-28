@@ -4,11 +4,11 @@ services:
     image: nginx
     restart: always
     ports:
-      - 80:80
+      - 3600:80
     volumes:
-      - /opt/film/data/nginx/html:/usr/share/nginx/html
-      - /opt/film/data/nginx/nginx.conf:/etc/nginx/nginx.conf
-      - /opt/film/data/nginx/logs:/var/log/nginx
+      - ./data/nginx/html:/usr/share/nginx/html
+      - ./data/nginx/nginx.conf:/etc/nginx/nginx.conf
+      - ./data/nginx/logs:/var/log/nginx
     networks:
       - film-network
     depends_on:
@@ -21,23 +21,25 @@ services:
       dockerfile: Dockerfile
     restart: always
     environment:
+      TZ: Asia/Shanghai
       MYSQL_HOST: mysql
-      MYSQL_PORT: 3661
+      MYSQL_PORT: 3306
       MYSQL_USER: root
       MYSQL_PASSWORD: root
       MYSQL_DBNAME: FilmSite
       REDIS_HOST: redis
-      REDIS_PORT: 3662
+      REDIS_PORT: 6379
     ports:
       - 3601:3601
+    volumes:
+      - ./data/static:/static
     networks:
       - film-network
     depends_on:
-      - mysql
-      - redis
-    command: [
-          './main',
-    ]
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
   mysql:
     container_name: film_mysql
@@ -48,6 +50,13 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: FilmSite
+    volumes:
+      - ./data/mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
     networks:
       - film-network
     command: [
@@ -69,8 +78,8 @@ services:
     ports:
       - 3620:6379
     volumes:
-      - /opt/film/data/redis/redis.conf:/etc/redis/redis.conf
-      - /opt/film/data/redis/data:/data
+      - ./data/redis/redis.conf:/etc/redis/redis.conf
+      - ./data/redis/data:/data
     networks:
       - film-network
     command: redis-server /etc/redis/redis.conf

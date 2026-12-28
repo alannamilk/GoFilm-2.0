@@ -19,11 +19,13 @@
 </template>
 
 <script setup lang="ts">
-import {onMounted, reactive, ref} from "vue";
+import {onBeforeUnmount, onMounted, reactive, ref} from "vue";
 import {ElMessage} from "element-plus";
 import Player from "xgplayer"
 import 'xgplayer/dist/index.min.css';
 import HlsPlugin from 'xgplayer-hls'
+import {PipFloatPlugin} from "@/utils/pipFloatPlugin";
+import {AdSkipPlugin, createAdFilterTransformResponse, type AdFilterReport} from "@/utils/adSkipPlugin";
 
 
 const data = reactive({
@@ -46,6 +48,11 @@ const playerInstance = ref()
 
 
 onMounted(() => {
+  const handleAdReport = (report: AdFilterReport) => {
+    const adPlugin = playerInstance.value?.getPlugin('adSkip') as AdSkipPlugin | undefined
+    adPlugin?.updateReport(report)
+  }
+
   playerInstance.value = new Player({
     el: playerContainer.value,
     url: data.options.url,
@@ -58,12 +65,15 @@ onMounted(() => {
     volume: 0.7,   // 初始音量
     playbackRate:[3, 2, 1.5, 1, 0.75, 0.5],
     playsinline: true,
-    plugins:[HlsPlugin],
+    plugins:[HlsPlugin, PipFloatPlugin, AdSkipPlugin],
     hls: {
       retryCount: 3, // 重试 3 次，默认值
       retryDelay: 1000, // 每次重试间隔 1 秒，默认值
       loadTimeout: 10000, // 请求超时时间为 10 秒，默认值
-      fetchOptions: {mode: 'cors'},
+      fetchOptions: {
+        mode: 'cors',
+        transformResponse: createAdFilterTransformResponse(handleAdReport),
+      } as any,
       targetLatency: 10, // 直播目标延迟，默认 10 秒
       maxLatency:  20, // 直播允许的最大延迟，默认 20 秒
       disconnectTime: 0, // 直播断流时间，默认 0 秒，（独立使用时等于 maxLatency）
@@ -83,6 +93,13 @@ onMounted(() => {
       miniprogress: true,
     }
   })
+})
+
+onBeforeUnmount(() => {
+  if (playerInstance.value) {
+    playerInstance.value.destroy()
+    playerInstance.value = null
+  }
 })
 
 

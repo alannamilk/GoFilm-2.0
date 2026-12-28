@@ -27,6 +27,12 @@ package-lock.json
 # 文件保留路径
 static/
 
+# Docker 本地运行数据与日志（禁止提交）
+film/data/mysql/
+film/data/redis/data/
+film/data/nginx/logs/
+film/data/static/
+.DS_Store
 
 ProvideController.go
 ProvideLogic.go

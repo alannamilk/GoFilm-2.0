@@ -624,7 +624,10 @@ func GetBasicInfoByMid(mid int64) MovieBasicInfo {
 // GetBasicInfoByIds 通过searchInfo 获取影片的基本信息
 func GetBasicInfoByIds(ids []int64) []MovieBasicInfo {
 	// 初始化返回值
-	var l []MovieBasicInfo
+	l := make([]MovieBasicInfo, 0)
+	if len(ids) == 0 {
+		return l
+	}
 	// 首先从redis中获取影片的最新信息, 如果没有则转为去mysql表中获取
 	var ks []string
 	for _, id := range ids {

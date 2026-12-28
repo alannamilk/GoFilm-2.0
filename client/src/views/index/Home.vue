@@ -1,6 +1,6 @@
 <template>
   <div class="container">
-    <div v-if="global.isMobile" class=" banner_wrap" @touchstart="touchS" @touchend="touchE" @click="skipLink" >
+    <div v-if="global.isMobile && hasBanners" class=" banner_wrap" @touchstart="touchS" @touchend="touchE" @click="skipLink" >
       <el-carousel  v-model="data.banner.current" ref="wrap" :pause-on-hover="false"   :interval="5000" trigger="hover" height="200px" arrow="never" @change="carousel" >
         <el-carousel-item v-for="item in data.info.banners" :key="item"  >
           <el-image style="width: 100%; height: 100%;" :src="item.poster" fit="fill"/>
@@ -8,7 +8,7 @@
         </el-carousel-item>
       </el-carousel>
     </div>
-    <div v-if="!global.isMobile" class="banner"
+    <div v-if="!global.isMobile && hasBanners" class="banner"
          :style="{background:`url(${data.banner.current.poster})`, backgroundRepeat: 'no-repeat', backgroundSize: 'cover'}" @click="skipLink">
       <div class="preview">
         <el-carousel @change="carousel" :interval="5000" height="240px" arrow="always">
@@ -64,25 +64,28 @@
 <script lang="ts" setup>
 // 顶部轮播图
 import 'element-plus/theme-chalk/display.css'
-import {inject, onBeforeMount, reactive, ref} from "vue";
+import {computed, inject, onBeforeMount, reactive, ref} from "vue";
 import {ApiGet} from "../../utils/request";
 import FilmList from "../../components/index/FilmList.vue";
 import {ElMessage} from "element-plus";
 import {useRouter} from "vue-router";
 
 const data = reactive({
-  info: {},
+  info: {} as any,
   banner: {
-    current: {},
+    current: {} as any,
     touch: {index: 0, star: 0, end: 0,}
   }
 })
+const hasBanners = computed(() => Array.isArray(data.info.banners) && data.info.banners.length > 0)
 const router = useRouter()
 const global = inject<any>('global')
 
 // pc 背景图同步响应
 const carousel = (index: number) => {
-  data.banner.current = data.info.banners[index]
+  if (hasBanners.value) {
+    data.banner.current = data.info.banners[index] || {}
+  }
 }
 const skipLink = ()=>{
   if (data.banner.current.mid) {
@@ -117,7 +120,7 @@ onBeforeMount(() => {
   ApiGet('/index').then((resp: any) => {
     if (resp.code == 0) {
       data.info = resp.data
-      data.banner.current = data.info.banners[0]
+      data.banner.current = (Array.isArray(data.info.banners) && data.info.banners[0]) ? data.info.banners[0] : {}
     } else {
       ElMessage.error({message: resp.msg})
     }
