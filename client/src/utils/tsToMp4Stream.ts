@@ -1,6 +1,53 @@
 import { TsDemuxer, TrackType, VideoTrack, AudioTrack, MetadataTrack } from 'xgplayer-transmuxer'
 import { MP4 } from 'xgplayer-transmuxer/es/mp4/mp4.js'
 
+const AAC_SAMPLE_RATES = [
+  96000, 88200, 64000, 48000, 44100, 32000,
+  24000, 22050, 16000, 12000, 11025, 8000, 7350,
+]
+
+/**
+ * 修正 xgplayer-transmuxer 为兼容浏览器 MSE 而强行篡改的 AAC AudioSpecificConfig。
+ * 原库在桌面 Chrome/Safari 下会把 AAC-LC (objectType=2) 强行改写成畸形的 mp4a.40.5 (4字节)，
+ * 导致 macOS QuickTime / CoreAudio 声音变粗并出现爆破杂音。
+ * 这里按 ADTS 真实 objectType / sampleRateIndex / channelCount 重建标准 2 字节 ISO 14496-3 配置。
+ */
+function normalizeAudioTrackConfig(audioTrack: AudioTrack) {
+  if (!audioTrack || !audioTrack.exist()) return
+  const anyTrack = audioTrack as any
+  if (audioTrack.codecType && audioTrack.codecType !== 'aac') return
+
+  const objType: number =
+    typeof anyTrack.objectType === 'number' && anyTrack.objectType >= 1 && anyTrack.objectType <= 4
+      ? anyTrack.objectType
+      : 2 // 默认 AAC-LC
+
+  let freqIdx: number =
+    typeof anyTrack.sampleRateIndex === 'number' &&
+    anyTrack.sampleRateIndex >= 0 &&
+    anyTrack.sampleRateIndex < AAC_SAMPLE_RATES.length
+      ? anyTrack.sampleRateIndex
+      : AAC_SAMPLE_RATES.indexOf(audioTrack.sampleRate || audioTrack.timescale || 48000)
+
+  if (freqIdx < 0) freqIdx = 3 // 48000Hz
+
+  const ch: number =
+    typeof audioTrack.channelCount === 'number' && audioTrack.channelCount >= 1 && audioTrack.channelCount <= 7
+      ? audioTrack.channelCount
+      : 2
+
+  const b0 = ((objType & 0x1f) << 3) | ((freqIdx & 0x0e) >> 1)
+  const b1 = ((freqIdx & 0x01) << 7) | ((ch & 0x0f) << 3)
+
+  audioTrack.config = [b0, b1]
+  audioTrack.codec = `mp4a.40.${objType}`
+  anyTrack.parsedCodec = `mp4a.40.${objType}`
+  if (!audioTrack.sampleRate) {
+    audioTrack.sampleRate = AAC_SAMPLE_RATES[freqIdx]
+  }
+  audioTrack.timescale = audioTrack.sampleRate
+}
+
 interface SttsEntry {
   count: number
   value: number
@@ -307,7 +354,12 @@ export class StreamingTsToMp4Muxer {
     const isDisc = isFirst || discontinuity
     const isContiguous = !isDisc
 
-    this.demuxer.demuxAndFix(tsBytes, isDisc, isContiguous, this.expectedStartSec)
+    // 拆分为 demux -> 修正原生 AAC 配置 -> fix，确保 TsFixer 补帧与最终 esds 均使用正确的 mp4a.40.2 配置
+    this.demuxer.demux(tsBytes, isDisc, isContiguous)
+    normalizeAudioTrackConfig(this.audioTrack)
+    this.demuxer.fix(this.expectedStartSec, isDisc, isContiguous)
+    normalizeAudioTrackConfig(this.audioTrack)
+
     this.segmentIndex++
     if (Number.isFinite(durationSec) && durationSec > 0) {
       this.expectedStartSec += durationSec
@@ -486,6 +538,7 @@ export class StreamingTsToMp4Muxer {
       buildTrack(this.videoTrack, this.videoCol, false)
     }
     if (this.audioTrack.exist() && this.audioCol.sampleCount > 0) {
+      normalizeAudioTrackConfig(this.audioTrack)
       buildTrack(this.audioTrack, this.audioCol, true)
     }
 
