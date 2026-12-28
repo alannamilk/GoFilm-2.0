@@ -860,19 +860,177 @@ class playListPlugin extends Plugin {
   bottom: 100%;
   right: -12px;
   margin-bottom: 10px;
-  width: 256px;
+  width: 288px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: rgba(20, 22, 30, 0.94);
+  background: rgba(20, 22, 30, 0.96);
   backdrop-filter: blur(12px);
   border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.58);
   color: #eef1f7;
   font-size: 12px;
   line-height: 1.5;
   text-align: left;
   cursor: default;
   z-index: 60;
+}
+
+.xgplayer .xgplayer-video-download .vdl-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.xgplayer .xgplayer-video-download .vdl-tab {
+  flex: 1;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #aeb7c7;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.xgplayer .xgplayer-video-download .vdl-tab.is-active {
+  background: rgba(0, 234, 234, 0.18);
+  color: #6df7f7;
+}
+
+.xgplayer .xgplayer-video-download .vdl-dir-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 11px;
+  color: #b7c2d4;
+}
+
+.xgplayer .xgplayer-video-download .vdl-dir-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+
+.xgplayer .xgplayer-video-download .vdl-change-dir-btn {
+  border: none;
+  background: transparent;
+  color: #6df7f7;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0 2px;
+  flex-shrink: 0;
+}
+
+.xgplayer .xgplayer-video-download .vdl-change-dir-btn:hover {
+  text-decoration: underline;
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 11px;
+  color: #9ba5b8;
+}
+
+.xgplayer .xgplayer-video-download .vdl-clear-all-btn {
+  border: none;
+  background: rgba(245, 108, 108, 0.16);
+  color: #ff8585;
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.xgplayer .xgplayer-video-download .vdl-clear-all-btn:hover {
+  background: rgba(245, 108, 108, 0.3);
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-list {
+  max-height: 190px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-empty {
+  text-align: center;
+  padding: 20px 0;
+  color: #848e9f;
+  font-size: 12px;
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-name {
+  display: block;
+  color: #eef1f7;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-decoration: none;
+  padding: 0;
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-name:hover {
+  color: #6df7f7;
+}
+
+.xgplayer .xgplayer-video-download .vdl-history-sub {
+  font-size: 10px;
+  color: #8f99ab;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.xgplayer .xgplayer-video-download .vdl-item-del-btn {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cfd6e3;
+}
+
+.xgplayer .xgplayer-video-download .vdl-item-del-btn.is-disk {
+  background: rgba(245, 108, 108, 0.22);
+  color: #ff8e8e;
+}
+
+.xgplayer .xgplayer-video-download .vdl-item-del-btn:hover {
+  background: rgba(245, 108, 108, 0.45);
+  color: #fff;
 }
 
 .xgplayer .xgplayer-video-download .vdl-title {
