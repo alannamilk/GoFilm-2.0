@@ -1,12 +1,15 @@
 import { Events, Plugin } from 'xgplayer'
 import { ElMessage } from 'element-plus'
 import { filterM3u8Ads, loadAdSkipConfig } from './adSkipPlugin'
+import { StreamingTsToMp4Muxer } from './tsToMp4Stream'
 
 const { POSITIONS } = Plugin
 
 interface SegmentTask {
   index: number
   url: string
+  duration: number
+  discontinuity: boolean
   keyUrl?: string
   iv?: Uint8Array
   mediaSeq: number
@@ -123,6 +126,8 @@ export async function resolveHlsSegments(
   let mediaSeq = 0
   let currentKeyUrl: string | undefined
   let currentIv: Uint8Array | undefined
+  let pendingDuration = 0
+  let pendingDisc = false
   const segments: SegmentTask[] = []
 
   for (const line of lines) {
@@ -130,6 +135,15 @@ export async function resolveHlsSegments(
     if (line.startsWith('#EXT-X-MEDIA-SEQUENCE:')) {
       const n = parseInt(line.split(':')[1], 10)
       if (Number.isFinite(n)) mediaSeq = n
+      continue
+    }
+    if (line.startsWith('#EXT-X-DISCONTINUITY')) {
+      pendingDisc = true
+      continue
+    }
+    if (line.startsWith('#EXTINF:')) {
+      const d = parseFloat(line.slice('#EXTINF:'.length).split(',')[0].trim())
+      pendingDuration = Number.isFinite(d) ? d : 0
       continue
     }
     if (line.startsWith('#EXT-X-KEY:')) {
@@ -150,10 +164,14 @@ export async function resolveHlsSegments(
     segments.push({
       index: idx,
       url: segUrl,
+      duration: pendingDuration,
+      discontinuity: pendingDisc,
       keyUrl: currentKeyUrl,
       iv: currentIv,
       mediaSeq: mediaSeq + idx,
     })
+    pendingDuration = 0
+    pendingDisc = false
   }
 
   return { mediaUrl: currentUrl, segments, removedAdCount }
@@ -187,7 +205,7 @@ export class VideoDownloadPlugin extends Plugin {
   private totalSegs = 0
   private downloadedBytes = 0
   private failedSegs = 0
-  private statusText = '就绪 · 支持无版权 MP4 / HLS 视频离线保存'
+  private statusText = '就绪 · 下载后自动无损封装为标准 MP4'
   private startTs = 0
 
   constructor(args: any) {
@@ -331,7 +349,7 @@ export class VideoDownloadPlugin extends Plugin {
       return
     }
 
-    // 情况 2：HLS (.m3u8) 并发拉取 + 合并导出
+    // 情况 2：HLS (.m3u8) 并发拉取 + 实时无损封装为标准 MP4
     this.downloading = true
     this.doneSegs = 0
     this.totalSegs = 0
@@ -345,16 +363,16 @@ export class VideoDownloadPlugin extends Plugin {
 
     let fileWritable: any = null
     try {
-      // 优先尝试 File System Access API（Chrome / Edge 直接流式写硬盘，大文件 0 内存压力）
+      // 优先尝试 File System Access API（Chrome / Edge 直接流式写入 MP4 到硬盘，大文件 0 内存压力）
       const picker = (window as any).showSaveFilePicker
       if (typeof picker === 'function') {
         try {
           const handle = await picker({
-            suggestedName: `${safeName}.ts`,
+            suggestedName: `${safeName}.mp4`,
             types: [
               {
-                description: 'MPEG-TS 视频文件 (VLC / IINA / QuickTime 可直接播放)',
-                accept: { 'video/mp2t': ['.ts'] },
+                description: '标准 MP4 视频文件',
+                accept: { 'video/mp4': ['.mp4'] },
               },
             ],
           })
@@ -380,9 +398,15 @@ export class VideoDownloadPlugin extends Plugin {
       this.totalSegs = segments.length
       this.statusText =
         removedAdCount > 0
-          ? `已剔除 ${removedAdCount} 段广告，正在下载 ${segments.length} 个分片...`
-          : `正在并发下载 ${segments.length} 个分片...`
+          ? `已剔除 ${removedAdCount} 段广告，正在下载并封装 MP4 (${segments.length} 分片)...`
+          : `正在下载并无损封装 MP4 (${segments.length} 分片)...`
       this.syncUI()
+
+      // 初始化流式 TS -> 标准 MP4 转封装器
+      const muxer = new StreamingTsToMp4Muxer()
+      if (fileWritable) {
+        await fileWritable.write(muxer.getInitialHeader())
+      }
 
       // 缓存 AES-128 密钥
       const cryptoKeyCache = new Map<string, CryptoKey>()
@@ -402,17 +426,21 @@ export class VideoDownloadPlugin extends Plugin {
       let nextFetchIdx = 0
       let lastUiSync = 0
 
-      // 按分片顺序流式落盘（或有序压入 Blob 数组）
+      // 按分片顺序流式解复用 TS -> 写入 MP4 mdat 载荷
       const flushOrdered = async () => {
         while (pendingBuffers.has(nextWriteIdx)) {
-          const chunk = pendingBuffers.get(nextWriteIdx)!
+          const tsBytes = pendingBuffers.get(nextWriteIdx)!
+          const seg = segments[nextWriteIdx]
           pendingBuffers.delete(nextWriteIdx)
           nextWriteIdx++
-          if (chunk.byteLength > 0) {
-            if (fileWritable) {
-              await fileWritable.write(chunk)
-            } else {
-              blobChunks.push(chunk)
+          if (tsBytes.byteLength > 0) {
+            const mp4Chunks = muxer.pushTsSegment(tsBytes, seg.duration, seg.discontinuity)
+            for (const c of mp4Chunks) {
+              if (fileWritable) {
+                await fileWritable.write(c)
+              } else {
+                blobChunks.push(c)
+              }
             }
           }
         }
@@ -475,17 +503,30 @@ export class VideoDownloadPlugin extends Plugin {
         return
       }
 
+      if (!muxer.hasValidTracks()) {
+        throw new Error('未能从视频流中解析出有效的音视频轨道')
+      }
+
+      this.statusText = '正在写入 MP4 索引并收尾...'
+      this.syncUI()
+      const { ftyp, mdatHeader, moov } = muxer.finalize()
+
       if (fileWritable) {
+        // 先写末尾 moov 索引盒，再回到文件开头回填 16 字节 mdat 总大小
+        await fileWritable.write(moov)
+        await fileWritable.write({
+          type: 'write',
+          position: muxer.getMdatHeaderOffset(),
+          data: mdatHeader,
+        })
         await fileWritable.close()
         fileWritable = null
       } else {
-        this.statusText = '正在合成视频文件...'
-        this.syncUI()
-        const blob = new Blob(blobChunks, { type: 'video/mp2t' })
+        const blob = new Blob([ftyp, mdatHeader, ...blobChunks, moov], { type: 'video/mp4' })
         const blobUrl = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = blobUrl
-        a.download = `${safeName}.ts`
+        a.download = `${safeName}.mp4`
         document.body.appendChild(a)
         a.click()
         document.body.removeChild(a)
@@ -493,9 +534,9 @@ export class VideoDownloadPlugin extends Plugin {
       }
 
       const failTip = this.failedSegs > 0 ? `（跳过 ${this.failedSegs} 个异常分片）` : ''
-      this.statusText = `下载完成 · ${formatBytes(this.downloadedBytes)}${failTip}`
+      this.statusText = `MP4 下载完成 · ${formatBytes(this.downloadedBytes)}${failTip}`
       ElMessage.success({
-        message: `视频已保存：${safeName}.ts (${formatBytes(this.downloadedBytes)})${failTip}`,
+        message: `标准 MP4 已保存：${safeName}.mp4 (${formatBytes(this.downloadedBytes)})${failTip}`,
         duration: 3500,
       })
     } catch (err: any) {
@@ -564,7 +605,7 @@ export class VideoDownloadPlugin extends Plugin {
         this.doneSegs = 0
         this.totalSegs = 0
         this.downloadedBytes = 0
-        this.statusText = '就绪 · 支持无版权 MP4 / HLS 视频离线保存'
+        this.statusText = '就绪 · 下载后自动无损封装为标准 MP4'
         this.syncUI()
       }
     })
@@ -599,7 +640,7 @@ export class VideoDownloadPlugin extends Plugin {
         <div class="vdl-panel">
           <div class="vdl-title">离线下载（公共领域 / 无版权）</div>
           <div class="vdl-notice">仅限用于下载公共领域、无版权或自有授权视频进行本地离线观看。</div>
-          <div class="vdl-status">就绪 · 支持无版权 MP4 / HLS 视频离线保存</div>
+          <div class="vdl-status">就绪 · 下载后自动无损封装为标准 MP4</div>
           <div class="vdl-progress-bar">
             <div class="vdl-progress-fill"></div>
           </div>
@@ -609,7 +650,7 @@ export class VideoDownloadPlugin extends Plugin {
             <input type="checkbox" class="vdl-strip-ad-toggle" checked />
           </label>
           <div class="vdl-actions">
-            <button type="button" class="vdl-start-btn">开始下载本集</button>
+            <button type="button" class="vdl-start-btn">下载标准 MP4</button>
             <button type="button" class="vdl-cancel-btn">取消下载</button>
           </div>
         </div>
